@@ -3,7 +3,10 @@
 
 pub mod api;
 pub mod display;
-pub mod driver_settings;
+pub mod driver_settings {
+    // Generated from header/NvApiDriverSettings.h at build time.
+    include!(concat!(env!("OUT_DIR"), "/driver_settings.rs"));
+}
 pub mod drs;
 pub mod ffi;
 
@@ -20,3 +23,4 @@ pub fn setting_name(id: u32) -> Option<&'static str> {
         .ok()
         .map(|index| SETTINGS[index].name)
 }
+

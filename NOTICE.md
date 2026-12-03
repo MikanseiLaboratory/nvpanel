@@ -14,10 +14,16 @@ SPDX-License-Identifier: MIT
 
 Source: https://github.com/NVIDIA/nvapi
 
-The headers themselves are not part of this repository and are not used by the
-build; only the ABI facts they describe (function IDs, struct sizes and field
-order) are reproduced in Rust. Because those facts are a substantial portion of
-the MIT-licensed material, the copyright notice above is retained here.
+`NvApiDriverSettings.h` is included verbatim at
+`crates/nvcore/header/NvApiDriverSettings.h` because it is the only source of
+the driver's own key and display name for each setting id;
+`crates/nvcore/build.rs` turns it into a Rust table at build time. Nothing
+compiles C.
+
+The other two headers are not part of this repository. Only the ABI facts they
+describe (function IDs, struct sizes and field order) are reproduced in Rust.
+Because those facts are a substantial portion of the MIT-licensed material, the
+copyright notice above is retained for all of them.
 
 The full MIT permission text is reproduced below.
 
@@ -45,3 +51,4 @@ DEALINGS IN THE SOFTWARE.
 
 `nvapi64.dll` ships with the user's NVIDIA driver and is loaded at runtime. It
 is not redistributed with this project.
+

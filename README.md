@@ -73,20 +73,15 @@ NVAPIとWin32の処理はすべてワーカースレッド上にあり、UIは�
 
 ## 設定項目の出どころ
 
-設定名とキーは、NVIDIAがMITライセンスで公開している NvApiDriverSettings.h から生成した表（crates/nvcore/src/driver_settings.rs）を使っています。
+設定名とキーは、同梱している `crates/nvcore/header/NvApiDriverSettings.h`（NVIDIAがMITで公開）からビルド時に生成しています（`crates/nvcore/build.rs`）。手動の再生成は不要で、ヘッダを新しいSDKのものに差し替えれば次のビルドで反映されます。Cは何もコンパイルしません。
 
-`
-curl -LO https://raw.githubusercontent.com/NVIDIA/nvapi/main/NvApiDriverSettings.h
-cargo run -p nvcore --bin gen_settings -- NvApiDriverSettings.h \
-    crates/nvcore/src/driver_settings.rs
-`
+この表は**PCによって変わりません**。NVIDIAのSDKに含まれる固定のデータです。PCごとに違うのは「ドライバが実際に受け付ける設定」と「現在値」で、そちらは実行時にドライバへ問い合わせています。
 
 分かったこと:
 
-- ドライバが認識する設定IDは130件だが、**このGPUで実際に読み書きできるのは52件**。残り78件は GetSetting が NVAPI_SETTING_NOT_FOUND を返すOpenGL専用の項目でした
+- ドライバが認識する設定IDは130件だが、**このGPUで実際に読み書きできるのは52件**。残り78件は `GetSetting` が `NVAPI_SETTING_NOT_FOUND` を返すOpenGL専用の項目でした
 - **値のラベルはNVIDIAが公開していません**（ヘッダにもありません）。NVIDIA Profile Inspector は独自に整備した表を持っていますが、それは流用せず、本プロジェクトでは数値表示のままにしています
 - そのため、NPIにある数百の「未公開設定」やオーバークロック系は扱いません。挙動が保証されず、PCに影響が出る可能性がある領域は対象外という方針です
-
 ## ディスプレイ設定の挙動
 
 - 適用前に必ず `CDS_TEST` で検証し、ドライバが拒否したら何も変えずに理由を画面に出します
