@@ -6,8 +6,8 @@
 
 use nvcore::{DrsSession, NvApi};
 
-const TEST_PROFILE: &str = "__nvpanel_poc_write_test__";
-const TEST_APP: &str = "nvpanel-poc-write-test.exe";
+const TEST_PROFILE: &str = "__nvpanel_write_test__";
+const TEST_APP: &str = "nvpanel-write-test.exe";
 const AA_MODE: u32 = 0x107E_FC5B; // "Antialiasing - Mode"
 
 fn cleanup(session: &DrsSession) {
@@ -76,3 +76,4 @@ fn main() {
 
     println!("\nOK: write -> persist -> reopen -> verify -> delete all work.");
 }
+

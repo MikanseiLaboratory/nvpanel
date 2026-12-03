@@ -9,7 +9,7 @@ NVIDIAコントロールパネルの代替をgpuiで作るデスクトップア�
 ## 動かす
 
 ```powershell
-cd nvpanel-poc
+cd nvpanel
 cargo run -p nvpanel                       # アプリ本体
 cargo run -p nvcore --bin probe            # 3D設定の読み取りスモークテスト
 cargo run -p nvcore --bin write_test       # 書き込み→再読込→削除の検証
@@ -112,6 +112,7 @@ MIT または Apache License 2.0 のデュアルライセンスです（`LICENSE
 - 設定値のラベル。「オフ」「2x」のような表示名はドライバから返らないため、`NvApiDriverSettings.h` の静的テーブルから生成する必要があります。いまは数値と16進表示です
 - プロファイル検索は部分一致のみ、`.nip` のインポート／エクスポート（APIは `nvcore` に用意済み）
 - 変更前スナップショットの自動取得と一括復元
+
 
 
 

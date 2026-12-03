@@ -137,7 +137,7 @@ unsafe fn resolve<T: Copy>(qi: &QiFn, id: u32, context: &'static str) -> Result<
     Ok(out.assume_init())
 }
 
-/// All NVAPI entry points the PoC uses, resolved once at startup.
+/// All NVAPI entry points the app uses, resolved once at startup.
 pub struct NvApi {
     _lib: Library,
     pub initialize: FnInitialize,
@@ -337,3 +337,4 @@ pub fn boxed_zeroed<T: Copy>() -> Box<T> {
         Box::from_raw(ptr)
     }
 }
+
