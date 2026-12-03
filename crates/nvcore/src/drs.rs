@@ -328,6 +328,26 @@ impl DrsSession {
         Ok(())
     }
 
+    /// Every setting id the installed driver recognises.
+    pub fn available_setting_ids(&self) -> Result<Vec<u32>> {
+        let mut capacity = 512u32;
+        loop {
+            let mut buffer = vec![0u32; capacity as usize];
+            let mut count = capacity;
+            let status = unsafe {
+                (self.api.drs_enum_available_setting_ids)(buffer.as_mut_ptr(), &mut count)
+            };
+            if status == NVAPI_OK {
+                buffer.truncate(count as usize);
+                return Ok(buffer);
+            }
+            if status != NVAPI_END_ENUMERATION || count <= capacity {
+                return Err(NvError::new(status, "NvAPI_DRS_EnumAvailableSettingIds"));
+            }
+            capacity = count + 16;
+        }
+    }
+
     /// Setting name for an id, even when it is not present in a profile.
     pub fn setting_name(&self, setting_id: u32) -> Option<String> {
         let mut buf = [0u16; UNICODE_STRING_MAX];
@@ -426,4 +446,5 @@ fn fill_wide(dst: &mut [u16], value: &str) {
         *slot = ch;
     }
 }
+
 

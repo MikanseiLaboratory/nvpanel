@@ -53,6 +53,17 @@ fn main() {
             info.name, info.num_apps, settings.len(), value
         );
         assert_eq!(value, 1, "value did not persist");
+
+        // Removing the override must put the profile back to inheriting.
+        session.reset_setting(profile, AA_MODE).expect("reset setting");
+        session.save().expect("save");
+        let after = session.settings(profile).expect("settings");
+        assert!(
+            after.is_empty(),
+            "reset left {} settings behind",
+            after.len()
+        );
+        println!("phase 2b: reset to default removed the override");
     }
 
     // ---- phase 3: delete and verify ----
@@ -76,4 +87,5 @@ fn main() {
 
     println!("\nOK: write -> persist -> reopen -> verify -> delete all work.");
 }
+
 

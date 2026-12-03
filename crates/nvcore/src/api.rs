@@ -47,6 +47,7 @@ pub type FnDrsEnumApplications =
     unsafe extern "C" fn(*mut c_void, *mut c_void, u32, *mut u32, *mut NvDrsApplication) -> NvStatus;
 pub type FnDrsRestoreProfileDefaultSetting =
     unsafe extern "C" fn(*mut c_void, *mut c_void, u32) -> NvStatus;
+pub type FnDrsEnumAvailableSettingIds = unsafe extern "C" fn(*mut u32, *mut u32) -> NvStatus;
 pub type FnDrsEnumAvailableSettingValues =
     unsafe extern "C" fn(u32, *mut u32, *mut NvDrsSettingValues) -> NvStatus;
 pub type FnDrsGetSettingNameFromId = unsafe extern "C" fn(u32, *mut u16) -> NvStatus;
@@ -162,6 +163,7 @@ pub struct NvApi {
     pub drs_set_setting: FnDrsSetSetting,
     pub drs_enum_applications: FnDrsEnumApplications,
     pub drs_restore_profile_default_setting: FnDrsRestoreProfileDefaultSetting,
+    pub drs_enum_available_setting_ids: FnDrsEnumAvailableSettingIds,
     pub drs_enum_available_setting_values: FnDrsEnumAvailableSettingValues,
     pub drs_get_setting_name_from_id: FnDrsGetSettingNameFromId,
     pub drs_save_settings_to_file: FnDrsSaveSettingsToFile,
@@ -226,6 +228,11 @@ impl NvApi {
                     &qi,
                     0x53f0_381e,
                     "NvAPI_DRS_RestoreProfileDefaultSetting",
+                )?,
+                drs_enum_available_setting_ids: resolve(
+                    &qi,
+                    0xf020_614a,
+                    "NvAPI_DRS_EnumAvailableSettingIds",
                 )?,
                 drs_enum_available_setting_values: resolve(
                     &qi,
@@ -337,4 +344,6 @@ pub fn boxed_zeroed<T: Copy>() -> Box<T> {
         Box::from_raw(ptr)
     }
 }
+
+
 

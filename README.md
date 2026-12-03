@@ -26,7 +26,10 @@ cargo run -p nvcore --bin display_probe -- --roundtrip   # 解像度の切り替
 
 ### 3D設定
 
-1行が1項目で、設定名 / 設定ID / 状態 / 既定値 / 現在値を同じ行に並べます。行高24pxなので、1080pで30項目以上が同時に見えます。
+1行が1項目で、設定名 / キー / ID / 状態 / 既定値 / 現在値を同じ行に並べます。行高24pxなので、1080pで30項目以上が同時に見えます。
+
+- **キー**: ANISO_MODE_LEVEL のようなドライバ内部名。NVIDIAのドキュメントや他ツールと突き合わせるときに使います
+- 行末の **↺** で、その項目を既定値に戻せます（プロファイルの上書きを削除）
 
 - **状態**: グローバルでは空欄、プログラム別では `継承` か `上書き`。上書きは緑の◆で行頭にも出ます
 - **既定**: 現在値と違うときだけ表示（同じなら `—`）。「何を変えたか」が一目で分かります
@@ -67,6 +70,22 @@ cargo run -p nvcore --bin display_probe -- --roundtrip   # 解像度の切り替
 | 52項目の読み出し（継承解決込み） | 数十 ms |
 
 NVAPIとWin32の処理はすべてワーカースレッド上にあり、UIは一度もブロックしません。
+
+## 設定項目の出どころ
+
+設定名とキーは、NVIDIAがMITライセンスで公開している NvApiDriverSettings.h から生成した表（crates/nvcore/src/driver_settings.rs）を使っています。
+
+`
+curl -LO https://raw.githubusercontent.com/NVIDIA/nvapi/main/NvApiDriverSettings.h
+cargo run -p nvcore --bin gen_settings -- NvApiDriverSettings.h \
+    crates/nvcore/src/driver_settings.rs
+`
+
+分かったこと:
+
+- ドライバが認識する設定IDは130件だが、**このGPUで実際に読み書きできるのは52件**。残り78件は GetSetting が NVAPI_SETTING_NOT_FOUND を返すOpenGL専用の項目でした
+- **値のラベルはNVIDIAが公開していません**（ヘッダにもありません）。NVIDIA Profile Inspector は独自に整備した表を持っていますが、それは流用せず、本プロジェクトでは数値表示のままにしています
+- そのため、NPIにある数百の「未公開設定」やオーバークロック系は扱いません。挙動が保証されず、PCに影響が出る可能性がある領域は対象外という方針です
 
 ## ディスプレイ設定の挙動
 
@@ -116,6 +135,7 @@ MIT または Apache License 2.0 のデュアルライセンスです（`LICENSE
 - 設定値のラベル。「オフ」「2x」のような表示名はドライバから返らないため、`NvApiDriverSettings.h` の静的テーブルから生成する必要があります。いまは数値と16進表示です
 - プロファイル検索は部分一致のみ、`.nip` のインポート／エクスポート（APIは `nvcore` に用意済み）
 - 変更前スナップショットの自動取得と一括復元
+
 
 
 

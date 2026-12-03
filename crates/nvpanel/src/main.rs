@@ -62,6 +62,9 @@ struct ProfileRow {
 struct SettingRow {
     id: u32,
     name: String,
+    /// NVIDIA's internal key for the setting (ANISO_MODE_LEVEL, ...), from
+    /// the header-derived table. Empty when the id is not in that table.
+    key: &'static str,
     current: u32,
     default: u32,
     options: Vec<u32>,
@@ -87,6 +90,10 @@ enum Cmd {
     Apply {
         profile: Option<String>,
         changes: Vec<(u32, u32)>,
+    },
+    Reset {
+        profile: Option<String>,
+        id: u32,
     },
     AddProgram(String),
     LoadDisplays,
@@ -147,6 +154,11 @@ fn collect_settings(session: &DrsSession, profile: Option<&str>) -> Result<Vec<S
         rows.push(SettingRow {
             id: setting.id,
             name: setting.name,
+            key: nvcore::driver_settings::SETTINGS
+                .binary_search_by_key(&setting.id, |meta| meta.id)
+                .ok()
+                .map(|index| nvcore::driver_settings::SETTINGS[index].key)
+                .unwrap_or(""),
             current: setting.current,
             default: setting.predefined,
             options,
@@ -312,6 +324,22 @@ fn worker(
                     ok: result.is_ok(),
                     message: match &result {
                         Ok(()) => format!("{} 件の設定を適用しました", changes.len()),
+                        Err(err) => err.clone(),
+                    },
+                });
+            }
+            Cmd::Reset { profile, id } => {
+                let result = (|| -> Result<(), String> {
+                    let handle = resolve_profile(&session, profile.as_deref())?;
+                    session
+                        .reset_setting(handle, id)
+                        .map_err(|err| err.to_string())?;
+                    session.save().map_err(|err| err.to_string())
+                })();
+                let _ = ev_tx.send_blocking(Ev::Applied {
+                    ok: result.is_ok(),
+                    message: match &result {
+                        Ok(()) => "既定値に戻しました".into(),
                         Err(err) => err.clone(),
                     },
                 });
@@ -999,6 +1027,7 @@ impl Panel {
             .text_color(rgb(TEXT_DIM))
             .child(div().w(px(8.)))
             .child(div().flex_1().min_w(px(0.)).child("設定"))
+            .child(div().w(px(150.)).child("キー"))
             .child(div().w(px(70.)).child("ID"))
             .child(div().w(px(52.)).child("状態"))
             .child(div().w(px(58.)).child("既定"))
@@ -1105,9 +1134,17 @@ impl Panel {
                         div()
                             .flex_1()
                             .min_w(px(0.))
-                            .overflow_hidden()
+                            .truncate()
                             .text_size(px(FONT))
                             .child(row.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .w(px(150.))
+                            .truncate()
+                            .text_size(px(FONT_SM))
+                            .text_color(rgb(TEXT_FAINT))
+                            .child(row.key.to_string()),
                     )
                     .child(
                         div()
@@ -1139,6 +1176,27 @@ impl Panel {
                             } else {
                                 format!("既定 {}", value_label(row.default))
                             }),
+                    )
+                    .child(
+                        div()
+                            .id(ElementId::named_usize("reset", index))
+                            .w(px(18.))
+                            .h(px(18.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(2.))
+                            .cursor_pointer()
+                            .text_size(px(FONT_SM))
+                            .text_color(rgb(TEXT_FAINT))
+                            .hover(|this| this.bg(rgb(BTN_BG)).text_color(rgb(TEXT)))
+                            .child("↺")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let profile = this.current_profile_name();
+                                let _ = this.cmd_tx.send_blocking(Cmd::Reset { profile, id });
+                                this.status = "既定値に戻しています…".into();
+                                cx.notify();
+                            })),
                     ),
             )
             .child(
@@ -1822,6 +1880,13 @@ fn main() {
         cx.activate(true);
     });
 }
+
+
+
+
+
+
+
 
 
 
