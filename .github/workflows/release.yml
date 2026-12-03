@@ -56,3 +56,14 @@ jobs:
 
 
 
+
+  # リリース公開後に Discord へ通知する。webhook は secrets.DISCORD_WEBHOOK_URL。
+  announce-discord:
+    name: Announce release on Discord
+    needs: [windows]
+    if: startsWith(github.ref, 'refs/tags/')
+    uses: ./.github/workflows/discord-notify.yml
+    with:
+      tag: "${{ github.ref_name }}"
+    secrets:
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
