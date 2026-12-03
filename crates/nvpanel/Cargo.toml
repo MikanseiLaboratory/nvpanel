@@ -2,9 +2,11 @@
 name = "nvpanel"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 nvcore = { path = "../nvcore" }
 async-channel = "2"
 gpui = { package = "gpui-pre", version = "0.3.15" }
 gpui_platform = { package = "gpui-pre-platform", version = "0.3.15" }
+
