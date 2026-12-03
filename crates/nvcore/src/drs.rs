@@ -394,6 +394,29 @@ impl DrsSession {
         Ok(Profile(handle))
     }
 
+    /// Find the profile that already owns an executable, if any.
+    ///
+    /// NVAPI allows an executable in one profile only, so this is how a
+    /// "add this game" request resolves to an existing entry.
+    pub fn find_application(&self, executable: &str) -> Result<Option<Profile>> {
+        let wide = to_wide_fixed(executable);
+        let mut profile = std::ptr::null_mut::<c_void>();
+        let mut application = NvDrsApplication::ZERO;
+        let status = unsafe {
+            (self.api.drs_find_application_by_name)(
+                self.handle,
+                wide.as_ptr(),
+                &mut profile,
+                &mut application,
+            )
+        };
+        match status {
+            NVAPI_OK => Ok(Some(Profile(profile))),
+            NVAPI_END_ENUMERATION => Ok(None),
+            _ => Err(NvError::new(status, "NvAPI_DRS_FindApplicationByName")),
+        }
+    }
+
     /// Attach an executable to a profile.
     pub fn add_application(&self, profile: Profile, executable: &str) -> Result<()> {
         let mut app = NvDrsApplication::ZERO;
@@ -446,5 +469,7 @@ fn fill_wide(dst: &mut [u16], value: &str) {
         *slot = ch;
     }
 }
+
+
 
 

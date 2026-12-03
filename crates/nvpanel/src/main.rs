@@ -129,6 +129,8 @@ enum Ev {
         generation: u64,
         remaining: u64,
     },
+    /// Result of the "browse" file dialog; `None` means it was cancelled.
+    PickedExe(Option<String>),
     DisplaySettled {
         kept: bool,
     },
@@ -216,6 +218,16 @@ fn add_program(session: &DrsSession, exe: &str) -> Result<String, String> {
         .next()
         .unwrap_or(trimmed)
         .to_string();
+
+    // NVAPI allows an executable in one profile only, so reuse the profile
+    // that already owns it rather than failing to attach a duplicate.
+    if let Some(profile) = session
+        .find_application(trimmed)
+        .map_err(|err| err.to_string())?
+    {
+        let info = session.profile_info(profile).map_err(|err| err.to_string())?;
+        return Ok(info.name);
+    }
 
     if session
         .find_profile(&file_name)
@@ -441,6 +453,7 @@ enum Page {
 
 struct Panel {
     cmd_tx: async_channel::Sender<Cmd>,
+    ev_tx: async_channel::Sender<Ev>,
     ev_rx: async_channel::Receiver<Ev>,
     ready: Option<Ready>,
     fatal: Option<String>,
@@ -456,6 +469,8 @@ struct Panel {
     search: String,
     search_focus: FocusHandle,
     adding: bool,
+    /// A file dialog is already open; ignore further clicks until it closes.
+    browsing: bool,
     new_exe: String,
     add_focus: FocusHandle,
 
@@ -478,10 +493,12 @@ impl Panel {
         let (cmd_tx, cmd_rx) = async_channel::unbounded();
         let (ev_tx, ev_rx) = async_channel::unbounded();
         let worker_tx = cmd_tx.clone();
-        std::thread::spawn(move || worker(cmd_rx, worker_tx, ev_tx));
+        let worker_events = ev_tx.clone();
+        std::thread::spawn(move || worker(cmd_rx, worker_tx, worker_events));
         let _ = cmd_tx.send_blocking(Cmd::LoadDisplays);
         let panel = Self {
             cmd_tx,
+            ev_tx,
             ev_rx,
             ready: None,
             fatal: None,
@@ -495,6 +512,7 @@ impl Panel {
             search: String::new(),
             search_focus: cx.focus_handle(),
             adding: false,
+            browsing: false,
             new_exe: String::new(),
             add_focus: cx.focus_handle(),
             displays: Vec::new(),
@@ -620,6 +638,16 @@ impl Panel {
                 }
                 #[cfg(debug_assertions)]
                 self.maybe_test_keep();
+            }
+            Ev::PickedExe(path) => {
+                self.browsing = false;
+                if let Some(path) = path {
+                    self.new_exe = path;
+                    self.adding = true;
+                    self.status = "「追加」を押すとプロファイルを作成します".into();
+                } else {
+                    self.status = "ファイル選択をキャンセルしました".into();
+                }
             }
             Ev::DisplaySettled { kept } => {
                 self.armed = None;
@@ -787,6 +815,22 @@ impl Panel {
         } else {
             self.sel_refresh = None;
         }
+    }
+
+    /// Opens the native file dialog on a worker thread so the window keeps
+    /// painting while the dialog is up.
+    fn browse_program(&mut self, cx: &mut Context<Self>) {
+        if self.browsing {
+            return;
+        }
+        self.browsing = true;
+        let tx = self.ev_tx.clone();
+        std::thread::spawn(move || {
+            let picked = pick_executable();
+            let _ = tx.send_blocking(Ev::PickedExe(picked));
+        });
+        self.status = "ファイル選択ダイアログを開いています…".into();
+        cx.notify();
     }
 
     fn submit_program(&mut self, cx: &mut Context<Self>) {
@@ -1477,14 +1521,14 @@ impl Panel {
                 this.on_search_key(event, cx)
             }));
 
-        let mut add_row = div().flex().items_center().gap_2().px_2().pb_2();
+        let mut add_row = div().flex().flex_col().gap_1().px_2().pb_2();
         if self.adding {
             add_row = add_row
                 .child(
                     self.text_field(
                         "new-exe",
                         &self.new_exe,
-                        "実行ファイル（例: game.exe / フルパス）",
+                        "実行ファイル（例: game.exe）",
                         &self.add_focus,
                         None,
                     )
@@ -1493,16 +1537,26 @@ impl Panel {
                     })),
                 )
                 .child(
-                    self.button("追加", "add-commit", true, !self.new_exe.trim().is_empty())
-                        .on_click(cx.listener(|this, _, _, cx| this.submit_program(cx))),
-                )
-                .child(
-                    self.button("キャンセル", "add-cancel", false, true)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.adding = false;
-                            this.new_exe.clear();
-                            cx.notify();
-                        })),
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            self.button("参照…", "browse-exe", false, true)
+                                .on_click(cx.listener(|this, _, _, cx| this.browse_program(cx))),
+                        )
+                        .child(
+                            self.button("追加", "add-commit", true, !self.new_exe.trim().is_empty())
+                                .on_click(cx.listener(|this, _, _, cx| this.submit_program(cx))),
+                        )
+                        .child(
+                            self.button("キャンセル", "add-cancel", false, true)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.adding = false;
+                                    this.new_exe.clear();
+                                    cx.notify();
+                                })),
+                        ),
                 );
         }
 
@@ -2007,6 +2061,41 @@ fn color_summary(state: Option<&Option<nvcore::display::ColorState>>) -> String 
 }
 
 /// Prefer NVIDIA's name for the value; fall back to the number.
+/// Native "open file" dialog for picking an executable.
+///
+/// Runs on its own thread because the dialog pumps its own modal message
+/// loop; the result comes back through the event channel.
+fn pick_executable() -> Option<String> {
+    use windows::core::{PCWSTR, PWSTR};
+    use windows::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, OPENFILENAMEW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR,
+        OFN_PATHMUSTEXIST,
+    };
+
+    let mut buffer = [0u16; 1024];
+    let filter: Vec<u16> = "実行ファイル (*.exe)\0*.exe\0すべてのファイル (*.*)\0*.*\0\0"
+        .encode_utf16()
+        .collect();
+    let title: Vec<u16> = "実行ファイルを選択\0".encode_utf16().collect();
+
+    let mut open = OPENFILENAMEW {
+        lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+        lpstrFilter: PCWSTR(filter.as_ptr()),
+        lpstrFile: PWSTR(buffer.as_mut_ptr()),
+        nMaxFile: buffer.len() as u32,
+        lpstrTitle: PCWSTR(title.as_ptr()),
+        Flags: OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,
+        ..Default::default()
+    };
+
+    let ok = unsafe { GetOpenFileNameW(&mut open) };
+    if !ok.as_bool() {
+        return None;
+    }
+    let end = buffer.iter().position(|&c| c == 0)?;
+    Some(String::from_utf16_lossy(&buffer[..end]))
+}
+
 fn text_label(id: u32, value: u32) -> String {
     nvcore::value_label(id, value)
         .map(str::to_string)
@@ -2065,6 +2154,12 @@ fn main() {
         cx.activate(true);
     });
 }
+
+
+
+
+
+
 
 
 

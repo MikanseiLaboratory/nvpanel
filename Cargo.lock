@@ -3004,6 +3004,7 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-platform",
  "nvcore",
+ "windows 0.61.3",
 ]
 
 [[package]]

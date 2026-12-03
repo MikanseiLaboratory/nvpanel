@@ -63,6 +63,12 @@ pub type FnDrsLoadSettingsFromFile = unsafe extern "C" fn(*mut c_void, *const u1
 pub type FnDrsCreateProfile =
     unsafe extern "C" fn(*mut c_void, *const NvDrsProfile, *mut *mut c_void) -> NvStatus;
 pub type FnDrsDeleteProfile = unsafe extern "C" fn(*mut c_void, *mut c_void) -> NvStatus;
+pub type FnDrsFindApplicationByName = unsafe extern "C" fn(
+    *mut c_void,
+    *const u16,
+    *mut *mut c_void,
+    *mut crate::ffi::NvDrsApplication,
+) -> NvStatus;
 pub type FnDrsCreateApplication =
     unsafe extern "C" fn(*mut c_void, *mut c_void, *const NvDrsApplication) -> NvStatus;
 
@@ -183,6 +189,7 @@ pub struct NvApi {
     pub drs_load_settings_from_file: FnDrsLoadSettingsFromFile,
     pub drs_create_profile: FnDrsCreateProfile,
     pub drs_delete_profile: FnDrsDeleteProfile,
+    pub drs_find_application_by_name: FnDrsFindApplicationByName,
     pub drs_create_application: FnDrsCreateApplication,
 }
 
@@ -291,6 +298,11 @@ impl NvApi {
                 )?,
                 drs_create_profile: resolve(&qi, 0xcc17_6068, "NvAPI_DRS_CreateProfile")?,
                 drs_delete_profile: resolve(&qi, 0x1709_3206, "NvAPI_DRS_DeleteProfile")?,
+                drs_find_application_by_name: resolve(
+                    &qi,
+                    0xeee5_66b2,
+                    "NvAPI_DRS_FindApplicationByName",
+                )?,
                 drs_create_application: resolve(&qi, 0x4347_a9de, "NvAPI_DRS_CreateApplication")?,
                 _lib: lib,
             };
@@ -379,6 +391,7 @@ pub fn boxed_zeroed<T: Copy>() -> Box<T> {
         Box::from_raw(ptr)
     }
 }
+
 
 
 
