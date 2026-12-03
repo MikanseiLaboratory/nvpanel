@@ -48,6 +48,10 @@ const SIDEBAR_W: f32 = 200.;
 const FONT: f32 = 12.;
 const FONT_SM: f32 = 11.;
 
+/// Shown in the toolbar and the title bar, so a screenshot or a window list
+/// says which build is running.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 const REVERT_SECONDS: u64 = 15;
 
 // ---------------------------------------------------------------- worker ---
@@ -1046,7 +1050,13 @@ impl Panel {
                     .items_center()
                     .gap_2()
                     .child(div().size(px(10.)).rounded(px(2.)).bg(rgb(ACCENT)))
-                    .child(div().text_size(px(13.)).child("NV Panel")),
+                    .child(div().text_size(px(13.)).child("NV Panel"))
+                    .child(
+                        div()
+                            .text_size(px(FONT_SM))
+                            .text_color(rgb(TEXT_FAINT))
+                            .child(format!("v{VERSION}")),
+                    ),
             )
             .child(div().w(px(1.)).h(px(16.)).bg(rgb(BORDER)))
             .child(field("GPU", gpu))
@@ -2155,6 +2165,10 @@ fn main() {
         let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
         cx.open_window(
             WindowOptions {
+                titlebar: Some(gpui::TitlebarOptions {
+                    title: Some(format!("NV Panel {VERSION}").into()),
+                    ..Default::default()
+                }),
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..Default::default()
             },
@@ -2164,6 +2178,7 @@ fn main() {
         cx.activate(true);
     });
 }
+
 
 
 
