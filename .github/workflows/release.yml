@@ -15,8 +15,15 @@ jobs:
       - uses: actions/checkout@v4
 
       # The toolchain is pinned in rust-toolchain.toml; gpui-pre 0.3.x needs
-      # 1.100 or newer, so the build fails on an older stable.
-      - uses: dtolnay/rust-toolchain@1.100.1
+      # 1.100 or newer, so the build fails on an older stable. Read the pin
+      # from the file so there is a single source of truth.
+      - name: Install the pinned toolchain
+        shell: pwsh
+        run: |
+          $pin = Select-String -Path rust-toolchain.toml -Pattern 'channel\s*=\s*"([^"]+)"'
+          $channel = $pin.Matches[0].Groups[1].Value
+          Write-Output "installing Rust $channel"
+          rustup toolchain install $channel --profile minimal
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -46,4 +53,5 @@ jobs:
         with:
           files: nvpanel-*.zip
           generate_release_notes: true
+
 
