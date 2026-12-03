@@ -511,6 +511,19 @@ impl Panel {
             test_keep_after: None,
         };
         panel.listen(cx);
+        #[cfg(debug_assertions)]
+        {
+            // Debug aid: NVPANEL_START_PAGE=display opens straight on a page,
+            // which is handy for screenshots and manual checks.
+            let mut panel = panel;
+            match std::env::var("NVPANEL_START_PAGE").as_deref() {
+                Ok("display") => panel.page = Page::Display,
+                Ok("program") => panel.page = Page::Program,
+                _ => {}
+            }
+            panel
+        }
+        #[cfg(not(debug_assertions))]
         panel
     }
 
@@ -1126,11 +1139,11 @@ impl Panel {
             .text_color(rgb(TEXT_DIM))
             .child(div().w(px(8.)))
             .child(div().flex_1().min_w(px(0.)).child("設定"))
-            .child(div().w(px(150.)).child("キー"))
+            .child(div().w(px(120.)).child("キー"))
             .child(div().w(px(70.)).child("ID"))
             .child(div().w(px(52.)).child("状態"))
-            .child(div().w(px(58.)).child("既定"))
-            .child(div().w(px(280.)).flex().justify_end().child("値"));
+            .child(div().w(px(76.)).child("既定"))
+            .child(div().w(px(300.)).flex().justify_end().child("値"));
 
         div()
             .flex()
@@ -1146,10 +1159,22 @@ impl Panel {
         let value = self.pending.get(&id).copied().unwrap_or(row.current);
         let changed = self.pending.contains_key(&id);
 
+        // NVIDIA's header names many of the accepted values, so show the name
+        // rather than the raw number when there is one.
+        let has_labels = row
+            .options
+            .iter()
+            .any(|option| nvcore::value_label(id, *option).is_some());
+        let label_of = |value: u32| {
+            nvcore::value_label(id, value)
+                .map(str::to_string)
+                .unwrap_or_else(|| value_label(value))
+        };
+
         let mut controls: Vec<AnyElement> = Vec::new();
         if row.options.is_empty() {
             controls.push(
-                self.stepper(index, id, value, false, cx)
+                self.step_button(index, id, value.saturating_sub(1), "−", "dec", cx)
                     .into_any_element(),
             );
             controls.push(
@@ -1157,38 +1182,48 @@ impl Panel {
                     .w(px(46.))
                     .text_size(px(FONT))
                     .text_center()
-                    .child(value_label(value))
+                    .child(label_of(value))
                     .into_any_element(),
             );
             controls.push(
-                self.stepper(index, id, value, true, cx)
+                self.step_button(index, id, value.saturating_add(1), "+", "inc", cx)
                     .into_any_element(),
             );
-        } else if row.options.len() <= 6 {
+        } else if !has_labels && row.options.len() <= 6 {
             for option in row.options.iter().copied() {
                 controls.push(self.option_chip(index, id, option, option == value, false, cx));
             }
         } else {
-            let position = row.options.iter().position(|option| *option == value);
-            controls.push(self.stepper(index, id, value, false, cx).into_any_element());
+            let len = row.options.len();
+            let position = row
+                .options
+                .iter()
+                .position(|option| *option == value)
+                .unwrap_or(0);
+            let previous = row.options[(position + len - 1) % len];
+            let next = row.options[(position + 1) % len];
             controls.push(
-                div()
-                    .w(px(52.))
-                    .text_size(px(FONT))
-                    .text_center()
-                    .child(value_label(value))
+                self.step_button(index, id, previous, "◀", "prev", cx)
                     .into_any_element(),
             );
-            controls.push(self.stepper(index, id, value, true, cx).into_any_element());
+            controls.push(
+                div()
+                    .w(px(196.))
+                    .truncate()
+                    .text_size(px(FONT))
+                    .text_center()
+                    .child(label_of(value))
+                    .into_any_element(),
+            );
+            controls.push(
+                self.step_button(index, id, next, "▶", "next", cx)
+                    .into_any_element(),
+            );
             controls.push(
                 div()
                     .text_size(px(FONT_SM))
                     .text_color(rgb(TEXT_FAINT))
-                    .child(format!(
-                        "{}/{}",
-                        position.map(|p| p + 1).unwrap_or(0),
-                        row.options.len()
-                    ))
+                    .child(format!("{}/{len}", position + 1))
                     .into_any_element(),
             );
         }
@@ -1239,7 +1274,7 @@ impl Panel {
                     )
                     .child(
                         div()
-                            .w(px(150.))
+                            .w(px(120.))
                             .truncate()
                             .text_size(px(FONT_SM))
                             .text_color(rgb(TEXT_FAINT))
@@ -1267,13 +1302,13 @@ impl Panel {
                     )
                     .child(
                         div()
-                            .w(px(58.))
+                            .w(px(76.))
                             .text_size(px(FONT_SM))
                             .text_color(rgb(TEXT_FAINT))
                             .child(if row.default == row.current {
                                 "—".to_string()
                             } else {
-                                format!("既定 {}", value_label(row.default))
+                                text_label(id, row.default)
                             }),
                     )
                     .child(
@@ -1300,7 +1335,7 @@ impl Panel {
             )
             .child(
                 div()
-                    .w(px(280.))
+                    .w(px(300.))
                     .flex()
                     .items_center()
                     .justify_end()
@@ -1309,13 +1344,17 @@ impl Panel {
             )
     }
 
-    fn stepper(&self, index: usize, id: u32, value: u32, up: bool, cx: &mut Context<Self>) -> Stateful<Div> {
-        let delta: i64 = if up { 1 } else { -1 };
+    fn step_button(
+        &self,
+        index: usize,
+        id: u32,
+        target: u32,
+        glyph: &'static str,
+        key: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         div()
-            .id(ElementId::named_usize(
-                if up { "up" } else { "down" },
-                index * 4096 + id as usize % 4096,
-            ))
+            .id(ElementId::named_usize(key, index * 4096 + id as usize % 4096))
             .w(px(18.))
             .h(px(18.))
             .flex()
@@ -1328,15 +1367,10 @@ impl Panel {
             .cursor_pointer()
             .text_size(px(FONT_SM))
             .hover(|this| this.bg(rgb(0xf2f2f2)))
-            .child(if up { "+" } else { "−" })
+            .child(glyph)
             .map(move |this: Stateful<Div>| {
                 this.on_click(cx.listener(move |this, _, _, cx| {
-                    let next = if delta > 0 {
-                        value.saturating_add(1)
-                    } else {
-                        value.saturating_sub(1)
-                    };
-                    this.set_pending(id, next, cx);
+                    this.set_pending(id, target, cx);
                 }))
             })
     }
@@ -1960,7 +1994,7 @@ fn color_summary(state: Option<&Option<nvcore::display::ColorState>>) -> String 
         return "色: 情報なし".into();
     };
     let text = format!(
-        "色: {} / {} / {}",
+        "色 {} / {} / {}",
         nvcore::display::ColorState::format_label(state.color_format),
         nvcore::display::ColorState::range_label(state.dynamic_range),
         nvcore::display::ColorState::depth_label(state.bpc),
@@ -1968,8 +2002,15 @@ fn color_summary(state: Option<&Option<nvcore::display::ColorState>>) -> String 
     if state.editable {
         text
     } else {
-        format!("{text}（このディスプレイは変更非対応）")
+        format!("{text} 変更不可")
     }
+}
+
+/// Prefer NVIDIA's name for the value; fall back to the number.
+fn text_label(id: u32, value: u32) -> String {
+    nvcore::value_label(id, value)
+        .map(str::to_string)
+        .unwrap_or_else(|| value_label(value))
 }
 
 fn value_label(value: u32) -> String {
@@ -2024,6 +2065,12 @@ fn main() {
         cx.activate(true);
     });
 }
+
+
+
+
+
+
 
 
 
