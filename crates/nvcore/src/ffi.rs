@@ -165,7 +165,8 @@ pub fn wide_to_string(buf: &[u16]) -> String {
     String::from_utf16_lossy(&buf[..end])
 }
 
-// Layout arithmetic, derived from the field lists in `vendor/nvapi/nvapi.h`.
+// Layout arithmetic, derived from the field lists in NVIDIA's nvapi.h
+// (MIT, https://github.com/NVIDIA/nvapi, see NOTICE.md).
 // `NvAPI_UnicodeString` is `NvU16[2048]`, so every path/name field is 4096 bytes
 // and the binary union member is `4 + 4096` bytes. Under `#pragma pack(4)` all
 // members are 4-byte aligned, which is what `repr(C, packed(4))` reproduces.

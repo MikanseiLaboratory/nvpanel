@@ -2,7 +2,7 @@
 //!
 //! The DLL only exports `nvapi_QueryInterface`; every other entry point is
 //! looked up by a 32-bit id. The ids below are copied from NVIDIA's
-//! `nvapi_interface.h` (MIT, shipped in `vendor/nvapi/`).
+//! `nvapi_interface.h` (MIT, https://github.com/NVIDIA/nvapi, see NOTICE.md).
 
 use crate::ffi::*;
 use libloading::{Library, Symbol};
