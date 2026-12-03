@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = ["crates/nvcore", "crates/nvpanel"]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2

@@ -1,0 +1,10 @@
+[package]
+name = "nvcore"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+libloading = "0.8"
+windows = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_Foundation", "Win32_UI_HiDpi"] }
+
+
