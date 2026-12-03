@@ -511,6 +511,19 @@ impl Panel {
             test_keep_after: None,
         };
         panel.listen(cx);
+        #[cfg(debug_assertions)]
+        {
+            // Debug aid: NVPANEL_START_PAGE=display opens straight on a page,
+            // which is handy for screenshots and manual checks.
+            let mut panel = panel;
+            match std::env::var("NVPANEL_START_PAGE").as_deref() {
+                Ok("display") => panel.page = Page::Display,
+                Ok("program") => panel.page = Page::Program,
+                _ => {}
+            }
+            panel
+        }
+        #[cfg(not(debug_assertions))]
         panel
     }
 
@@ -1981,7 +1994,7 @@ fn color_summary(state: Option<&Option<nvcore::display::ColorState>>) -> String 
         return "色: 情報なし".into();
     };
     let text = format!(
-        "色: {} / {} / {}",
+        "色 {} / {} / {}",
         nvcore::display::ColorState::format_label(state.color_format),
         nvcore::display::ColorState::range_label(state.dynamic_range),
         nvcore::display::ColorState::depth_label(state.bpc),
@@ -1989,7 +2002,7 @@ fn color_summary(state: Option<&Option<nvcore::display::ColorState>>) -> String 
     if state.editable {
         text
     } else {
-        format!("{text}（このディスプレイは変更非対応）")
+        format!("{text} 変更不可")
     }
 }
 
@@ -2052,6 +2065,8 @@ fn main() {
         cx.activate(true);
     });
 }
+
+
 
 
 
