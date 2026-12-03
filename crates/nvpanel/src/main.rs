@@ -467,6 +467,10 @@ struct Panel {
     armed: Option<DisplayMode>,
     armed_generation: u64,
     armed_remaining: u64,
+    #[cfg(debug_assertions)]
+    test_applied: bool,
+    #[cfg(debug_assertions)]
+    test_keep_after: Option<std::time::Instant>,
 }
 
 impl Panel {
@@ -501,6 +505,10 @@ impl Panel {
             armed: None,
             armed_generation: 0,
             armed_remaining: REVERT_SECONDS,
+            #[cfg(debug_assertions)]
+            test_applied: false,
+            #[cfg(debug_assertions)]
+            test_keep_after: None,
         };
         panel.listen(cx);
         panel
@@ -574,6 +582,8 @@ impl Panel {
                 }
             }
             Ev::Displays(list, colors) => {
+                #[cfg(debug_assertions)]
+                self.maybe_test_apply(&list);
                 self.displays = list;
                 self.colors = colors;
                 if self.display_index >= self.displays.len() {
@@ -595,6 +605,8 @@ impl Panel {
                 if generation == self.armed_generation {
                     self.armed_remaining = remaining;
                 }
+                #[cfg(debug_assertions)]
+                self.maybe_test_keep();
             }
             Ev::DisplaySettled { kept } => {
                 self.armed = None;
@@ -607,6 +619,58 @@ impl Panel {
             }
         }
         cx.notify();
+    }
+
+    /// Debug-only driver for the display confirmation flow, so the 15 second
+    /// revert and the keep path can be exercised without clicking.
+    /// NVPANEL_TEST_APPLY=1600x900@60 applies a mode on startup and
+    /// NVPANEL_TEST_KEEP=1 presses "keep" three seconds later.
+    #[cfg(debug_assertions)]
+    fn maybe_test_apply(&mut self, displays: &[DisplayInfo]) {
+        if self.test_applied {
+            return;
+        }
+        let Ok(spec) = std::env::var("NVPANEL_TEST_APPLY") else {
+            return;
+        };
+        self.test_applied = true;
+        let Some((size, hz)) = spec.split_once('@') else {
+            return;
+        };
+        let Some((width, height)) = size.split_once('x') else {
+            return;
+        };
+        let (Ok(width), Ok(height), Ok(refresh)) = (
+            width.trim().parse::<u32>(),
+            height.trim().parse::<u32>(),
+            hz.trim().parse::<u32>(),
+        ) else {
+            return;
+        };
+        let Some(display) = displays.first() else {
+            return;
+        };
+        if std::env::var("NVPANEL_TEST_KEEP").is_ok() {
+            self.test_keep_after = Some(std::time::Instant::now() + Duration::from_secs(3));
+        }
+        let _ = self.cmd_tx.send_blocking(Cmd::ApplyDisplay {
+            device: display.device.clone(),
+            mode: DisplayMode {
+                width,
+                height,
+                refresh,
+            },
+        });
+    }
+
+    #[cfg(debug_assertions)]
+    fn maybe_test_keep(&mut self) {
+        if let Some(at) = self.test_keep_after {
+            if std::time::Instant::now() >= at {
+                self.test_keep_after = None;
+                let _ = self.cmd_tx.send_blocking(Cmd::KeepDisplay);
+            }
+        }
     }
 
     fn current_profile_name(&self) -> Option<String> {
@@ -1960,6 +2024,7 @@ fn main() {
         cx.activate(true);
     });
 }
+
 
 
 
