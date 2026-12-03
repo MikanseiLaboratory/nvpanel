@@ -1002,7 +1002,7 @@ impl Panel {
             .child(div().w(px(70.)).child("ID"))
             .child(div().w(px(52.)).child("状態"))
             .child(div().w(px(58.)).child("既定"))
-            .child(div().w(px(300.)).flex().justify_end().child("値"));
+            .child(div().w(px(280.)).flex().justify_end().child("値"));
 
         div()
             .flex()
@@ -1036,7 +1036,7 @@ impl Panel {
                 self.stepper(index, id, value, true, cx)
                     .into_any_element(),
             );
-        } else if row.options.len() <= 8 {
+        } else if row.options.len() <= 6 {
             for option in row.options.iter().copied() {
                 controls.push(self.option_chip(index, id, option, option == value, false, cx));
             }
@@ -1143,7 +1143,7 @@ impl Panel {
             )
             .child(
                 div()
-                    .w(px(300.))
+                    .w(px(280.))
                     .flex()
                     .items_center()
                     .justify_end()
@@ -1822,6 +1822,8 @@ fn main() {
         cx.activate(true);
     });
 }
+
+
 
 
 
