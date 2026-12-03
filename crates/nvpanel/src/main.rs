@@ -936,17 +936,22 @@ impl Panel {
         placeholder: &str,
         focus: &FocusHandle,
         width: Option<f32>,
+        window: &Window,
     ) -> Stateful<Div> {
         let empty = value.is_empty();
+        let focused = focus.is_focused(window);
         let mut field = div()
             .id(id)
             .h(px(22.))
             .px_2()
             .flex()
             .items_center()
+            .gap(px(1.))
             .rounded(px(2.))
             .border_1()
-            .border_color(rgb(BTN_BORDER))
+            // The border turns green while the field owns the keyboard focus,
+            // which is the only cue that typing will go here.
+            .border_color(rgb(if focused { ACCENT } else { BTN_BORDER }))
             .bg(rgb(BG_PANE))
             .track_focus(focus)
             .text_size(px(FONT));
@@ -955,21 +960,25 @@ impl Panel {
         } else {
             field = field.flex_1();
         }
-        field.child(
-            div()
-                .when(empty, |this| this.text_color(rgb(TEXT_FAINT)))
-                .when(!empty, |this| this.text_color(rgb(TEXT)))
-                .child(if empty {
-                    placeholder.to_string()
-                } else {
-                    value.to_string()
-                }),
-        )
+        field
+            .child(
+                div()
+                    .when(empty, |this| this.text_color(rgb(TEXT_FAINT)))
+                    .when(!empty, |this| this.text_color(rgb(TEXT)))
+                    .child(if empty {
+                        placeholder.to_string()
+                    } else {
+                        value.to_string()
+                    }),
+            )
+            .when(focused, |this| {
+                this.child(div().w(px(1.)).h(px(13.)).bg(rgb(ACCENT)))
+            })
     }
 
     // ---------------------------------------------------------- rendering --
 
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex()
             .flex_col()
@@ -983,7 +992,7 @@ impl Panel {
                     .flex_1()
                     .min_h(px(0.))
                     .child(self.render_sidebar(cx))
-                    .child(self.render_content(cx)),
+                    .child(self.render_content(window, cx)),
             )
             .child(self.render_status(cx))
     }
@@ -1085,10 +1094,10 @@ impl Panel {
             )
     }
 
-    fn render_content(&mut self, cx: &mut Context<Self>) -> Div {
+    fn render_content(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
         match self.page {
             Page::Global => self.render_settings_page(None, cx),
-            Page::Program => self.render_program_page(cx),
+            Page::Program => self.render_program_page(window, cx),
             Page::Display => self.render_display_page(cx),
         }
     }
@@ -1455,7 +1464,7 @@ impl Panel {
 
     // ---- programs ---------------------------------------------------------
 
-    fn render_program_page(&mut self, cx: &mut Context<Self>) -> Div {
+    fn render_program_page(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
         let filtered = self.filtered_programs();
         let total = self.ready.as_ref().map(|r| r.profiles.len()).unwrap_or(0);
         let list = uniform_list(
@@ -1516,7 +1525,7 @@ impl Panel {
         .h_full();
 
         let search = self
-            .text_field("search", &self.search, "プロファイル検索", &self.search_focus, None)
+            .text_field("search", &self.search, "プロファイル検索", &self.search_focus, None, window)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 this.on_search_key(event, cx)
             }));
@@ -1531,6 +1540,7 @@ impl Panel {
                         "実行ファイル（例: game.exe）",
                         &self.add_focus,
                         None,
+                        window,
                     )
                     .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                         this.on_add_key(event, cx)
@@ -2154,6 +2164,9 @@ fn main() {
         cx.activate(true);
     });
 }
+
+
+
 
 
 
