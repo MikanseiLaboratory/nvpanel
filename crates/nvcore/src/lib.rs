@@ -24,3 +24,17 @@ pub fn setting_name(id: u32) -> Option<&'static str> {
         .map(|index| SETTINGS[index].name)
 }
 
+/// Human-readable label for one accepted value of a setting, when NVIDIA's
+/// header names it (AA_MODE_SELECTOR_OVERRIDE -> "Override").
+pub fn value_label(id: u32, value: u32) -> Option<&'static str> {
+    let meta = SETTINGS
+        .binary_search_by_key(&id, |meta| meta.id)
+        .ok()
+        .map(|index| &SETTINGS[index])?;
+    meta.values
+        .iter()
+        .find(|(candidate, _)| *candidate == value)
+        .map(|(_, label)| *label)
+}
+
+
