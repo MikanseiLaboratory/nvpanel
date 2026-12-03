@@ -1949,7 +1949,6 @@ impl Panel {
                     )
                     .child(tabs),
             )
-            .child(confirm)
             .child(
                 div()
                     .flex()
@@ -1986,6 +1985,9 @@ impl Panel {
                             ),
                     ),
             )
+            // Painted last so it sits above the panes, which have opaque
+            // backgrounds of their own.
+            .child(confirm)
     }
 
     fn render_status(&mut self, cx: &mut Context<Self>) -> Div {
@@ -2178,6 +2180,7 @@ fn main() {
         cx.activate(true);
     });
 }
+
 
 
 
