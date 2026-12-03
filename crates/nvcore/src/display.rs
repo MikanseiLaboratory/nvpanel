@@ -273,3 +273,215 @@ mod windows_impl {
     }
 }
 
+
+// ------------------------------------------------------------ colour ------
+
+use crate::api::NvApi;
+use crate::ffi::{make_version, NVAPI_OK};
+use std::ffi::c_void;
+
+/// `NV_DISPLAY_PORT_INFO_V1`: ten u32 fields plus one bitfield word.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct NvDisplayPortInfo {
+    pub version: u32,
+    pub dpcd_ver: u32,
+    pub max_link_rate: u32,
+    pub max_lane_count: u32,
+    pub cur_link_rate: u32,
+    pub cur_lane_count: u32,
+    pub color_format: u32,
+    pub dynamic_range: u32,
+    pub colorimetry: u32,
+    pub bpc: u32,
+    pub flags: u32,
+}
+
+const _: () = assert!(std::mem::size_of::<NvDisplayPortInfo>() == 44);
+
+/// `NV_DISPLAY_PORT_CONFIG` version 2.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct NvDisplayPortConfig {
+    pub version: u32,
+    pub link_rate: u32,
+    pub lane_count: u32,
+    pub color_format: u32,
+    pub dynamic_range: u32,
+    pub colorimetry: u32,
+    pub bpc: u32,
+    pub flags: u32,
+}
+
+const _: () = assert!(std::mem::size_of::<NvDisplayPortConfig>() == 32);
+
+const BIT_IS_DP: u32 = 1 << 0;
+const BIT_COLOR_CONTROL: u32 = 1 << 2;
+const BIT_6BPC: u32 = 1 << 3;
+const BIT_8BPC: u32 = 1 << 4;
+const BIT_10BPC: u32 = 1 << 5;
+const BIT_12BPC: u32 = 1 << 6;
+const BIT_16BPC: u32 = 1 << 7;
+const BIT_YCBCR420: u32 = 1 << 8;
+const BIT_YCBCR422: u32 = 1 << 9;
+const BIT_YCBCR444: u32 = 1 << 10;
+
+/// What the display currently uses and what the driver says it accepts.
+#[derive(Clone, Debug)]
+pub struct ColorState {
+    pub is_display_port: bool,
+    pub editable: bool,
+    pub color_format: u32,
+    pub dynamic_range: u32,
+    pub bpc: u32,
+    pub formats: Vec<u32>,
+    pub ranges: Vec<u32>,
+    pub depths: Vec<u32>,
+}
+
+impl ColorState {
+    pub fn format_label(value: u32) -> &'static str {
+        match value {
+            0 => "RGB",
+            1 => "YCbCr422",
+            2 => "YCbCr444",
+            _ => "?",
+        }
+    }
+
+    pub fn range_label(value: u32) -> &'static str {
+        match value {
+            0 => "Limited",
+            1 => "Full",
+            _ => "?",
+        }
+    }
+
+    pub fn depth_label(value: u32) -> &'static str {
+        match value {
+            0 => "Default",
+            1 => "6 bpc",
+            2 => "8 bpc",
+            3 => "10 bpc",
+            4 => "12 bpc",
+            5 => "16 bpc",
+            _ => "?",
+        }
+    }
+}
+
+fn nv_display(api: &NvApi, device: &str) -> Result<(*mut c_void, u32), String> {
+    for index in 0..16u32 {
+        let mut handle = std::ptr::null_mut::<c_void>();
+        let status = unsafe { (api.enum_nvidia_display_handle)(index, &mut handle) };
+        if status != NVAPI_OK {
+            break;
+        }
+        let mut name = [0u8; 64];
+        let status = unsafe { (api.get_associated_display_name)(handle, name.as_mut_ptr()) };
+        if status != NVAPI_OK {
+            continue;
+        }
+        let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+        if String::from_utf8_lossy(&name[..end]) != device {
+            continue;
+        }
+        let mut output_id = 0u32;
+        let status = unsafe { (api.get_associated_display_output_id)(handle, &mut output_id) };
+        if status != NVAPI_OK {
+            return Err("ディスプレイの出力IDを取得できません".into());
+        }
+        return Ok((handle, output_id));
+    }
+    Err(format!("{device} に対応するNVIDIAディスプレイが見つかりません"))
+}
+
+pub fn color_state(api: &NvApi, device: &str) -> Result<ColorState, String> {
+    let (handle, output_id) = nv_display(api, device)?;
+    let mut info = NvDisplayPortInfo {
+        version: make_version(std::mem::size_of::<NvDisplayPortInfo>(), 1),
+        ..Default::default()
+    };
+    let status = unsafe { (api.get_display_port_info)(handle, output_id, &mut info) };
+    if status != NVAPI_OK {
+        return Err(format!("色情報を取得できません (NVAPI {status})"));
+    }
+    let flags = info.flags;
+    let mut formats = Vec::new();
+    if flags & BIT_YCBCR420 != 0 {
+        formats.push(1);
+    }
+    formats.push(0);
+    if flags & BIT_YCBCR422 != 0 {
+        formats.push(1);
+    }
+    if flags & BIT_YCBCR444 != 0 {
+        formats.push(2);
+    }
+    formats.sort_unstable();
+    formats.dedup();
+
+    let mut depths = Vec::new();
+    for (bit, value) in [
+        (BIT_6BPC, 1),
+        (BIT_8BPC, 2),
+        (BIT_10BPC, 3),
+        (BIT_12BPC, 4),
+        (BIT_16BPC, 5),
+    ] {
+        if flags & bit != 0 {
+            depths.push(value);
+        }
+    }
+
+    Ok(ColorState {
+        is_display_port: flags & BIT_IS_DP != 0,
+        editable: flags & BIT_COLOR_CONTROL != 0,
+        color_format: info.color_format,
+        dynamic_range: info.dynamic_range,
+        bpc: info.bpc,
+        formats,
+        ranges: vec![0, 1],
+        depths,
+    })
+}
+
+pub fn set_color(
+    api: &NvApi,
+    device: &str,
+    color_format: u32,
+    dynamic_range: u32,
+    bpc: u32,
+) -> Result<(), String> {
+    let (handle, output_id) = nv_display(api, device)?;
+    let mut info = NvDisplayPortInfo {
+        version: make_version(std::mem::size_of::<NvDisplayPortInfo>(), 1),
+        ..Default::default()
+    };
+    let status = unsafe { (api.get_display_port_info)(handle, output_id, &mut info) };
+    if status != NVAPI_OK {
+        return Err(format!("現在の色設定を取得できません (NVAPI {status})"));
+    }
+    if info.flags & BIT_COLOR_CONTROL == 0 {
+        return Err("このディスプレイは色形式の変更に対応していません".into());
+    }
+
+    // Keep the link exactly as it is; only the colour fields change.
+    let config = NvDisplayPortConfig {
+        version: make_version(std::mem::size_of::<NvDisplayPortConfig>(), 2),
+        link_rate: info.cur_link_rate,
+        lane_count: info.cur_lane_count,
+        color_format,
+        dynamic_range,
+        colorimetry: info.colorimetry,
+        bpc,
+        flags: 0,
+    };
+    let status = unsafe { (api.set_display_port)(handle, output_id, &config) };
+    if status != NVAPI_OK {
+        return Err(format!("色設定が拒否されました (NVAPI {status})"));
+    }
+    Ok(())
+}
+
+

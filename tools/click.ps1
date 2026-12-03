@@ -8,14 +8,18 @@ param(
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
-public class Clicker2 {
+public class Clicker3 {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out RECT r, int s);
   public struct RECT { public int Left, Top, Right, Bottom; }
+  public static readonly IntPtr TOPMOST = new IntPtr(-1);
+  public static readonly IntPtr NOTOPMOST = new IntPtr(-2);
+  public const uint NOMOVE_NOSIZE = 0x0001 | 0x0002;
   public static void Click(int x, int y) {
     SetCursorPos(x, y);
     System.Threading.Thread.Sleep(60);
@@ -26,20 +30,27 @@ public class Clicker2 {
 }
 "@
 $p = Get-Process $Process -ErrorAction Stop | Select-Object -First 1
-# Raise the window first so the click cannot land on whatever was on top.
-[Clicker2]::ShowWindow($p.MainWindowHandle, 6) | Out-Null
+$h = $p.MainWindowHandle
+# Other windows steal the foreground here, so pin ours on top for the click.
+[Clicker3]::SetWindowPos($h, [Clicker3]::TOPMOST, 0, 0, 0, 0, [Clicker3]::NOMOVE_NOSIZE) | Out-Null
+Start-Sleep -Milliseconds 300
+[Clicker3]::ShowWindow($h, 6) | Out-Null
 Start-Sleep -Milliseconds 150
-[Clicker2]::ShowWindow($p.MainWindowHandle, 9) | Out-Null
-[Clicker2]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
-Start-Sleep -Milliseconds 500
+[Clicker3]::ShowWindow($h, 9) | Out-Null
+[Clicker3]::SetForegroundWindow($h) | Out-Null
+Start-Sleep -Milliseconds 400
 
 if ($X -ge 0 -and $Y -ge 0) {
-    [Clicker2]::Click($X, $Y)
+    [Clicker3]::Click($X, $Y)
     Write-Output "clicked absolute $X,$Y"
 } else {
-    $r = [Clicker2]::Bounds($p.MainWindowHandle)
+    $r = [Clicker3]::Bounds($h)
     $x = $r.Left + $DX
     $y = $r.Top + $DY
-    [Clicker2]::Click($x, $y)
+    [Clicker3]::Click($x, $y)
+    Start-Sleep -Milliseconds 250
+    [Clicker3]::Click($x, $y)
     Write-Output "clicked window-relative $DX,$DY -> $x,$y (window $($r.Left),$($r.Top))"
 }
+Start-Sleep -Milliseconds 300
+[Clicker3]::SetWindowPos($h, [Clicker3]::NOTOPMOST, 0, 0, 0, 0, [Clicker3]::NOMOVE_NOSIZE) | Out-Null

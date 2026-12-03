@@ -12,7 +12,7 @@
 
 use gpui::{
     AnyElement, App, Bounds, Context, Div, ElementId, FocusHandle, IntoElement, KeyDownEvent,
-    Stateful, Window, WindowBounds, WindowOptions, div, prelude::*, px, rgb, size,
+    Stateful, Window, WindowBounds, WindowOptions, div, prelude::*, px, rgb, rgba, size,
     uniform_list,
 };
 use gpui_platform::application;
@@ -48,7 +48,7 @@ const SIDEBAR_W: f32 = 200.;
 const FONT: f32 = 12.;
 const FONT_SM: f32 = 11.;
 
-const REVERT_SECONDS: u64 = 12;
+const REVERT_SECONDS: u64 = 15;
 
 // ---------------------------------------------------------------- worker ---
 
@@ -120,8 +120,15 @@ enum Ev {
         select: Option<String>,
         message: String,
     },
-    Displays(Vec<DisplayInfo>),
-    DisplayApplied(DisplayMode),
+    Displays(Vec<DisplayInfo>, Vec<Option<nvcore::display::ColorState>>),
+    DisplayApplied {
+        mode: DisplayMode,
+        generation: u64,
+    },
+    DisplayTick {
+        generation: u64,
+        remaining: u64,
+    },
     DisplaySettled {
         kept: bool,
     },
@@ -358,7 +365,11 @@ fn worker(
             }
             Cmd::LoadDisplays => match display::displays() {
                 Ok(list) => {
-                    let _ = ev_tx.send_blocking(Ev::Displays(list));
+                    let colors = list
+                        .iter()
+                        .map(|item| display::color_state(&api, &item.device).ok())
+                        .collect();
+                    let _ = ev_tx.send_blocking(Ev::Displays(list, colors));
                 }
                 Err(err) => {
                     let _ = ev_tx.send_blocking(Ev::Applied { ok: false, message: err });
@@ -375,13 +386,20 @@ fn worker(
                         let generation = display_generation;
                         if let Some(previous) = previous {
                             pending_display = Some((generation, device.clone(), previous));
-                            let tx = cmd_tx.clone();
+                            let cmd = cmd_tx.clone();
+                            let events = ev_tx.clone();
                             std::thread::spawn(move || {
-                                std::thread::sleep(Duration::from_secs(REVERT_SECONDS));
-                                let _ = tx.send_blocking(Cmd::RevertDisplay { generation });
+                                for remaining in (0..REVERT_SECONDS).rev() {
+                                    std::thread::sleep(Duration::from_secs(1));
+                                    let _ = events.send_blocking(Ev::DisplayTick {
+                                        generation,
+                                        remaining,
+                                    });
+                                }
+                                let _ = cmd.send_blocking(Cmd::RevertDisplay { generation });
                             });
                         }
-                        let _ = ev_tx.send_blocking(Ev::DisplayApplied(mode));
+                        let _ = ev_tx.send_blocking(Ev::DisplayApplied { mode, generation });
                     }
                     Err(err) => {
                         let _ = ev_tx.send_blocking(Ev::Applied { ok: false, message: err });
@@ -442,10 +460,13 @@ struct Panel {
     add_focus: FocusHandle,
 
     displays: Vec<DisplayInfo>,
+    colors: Vec<Option<nvcore::display::ColorState>>,
     display_index: usize,
     sel_resolution: Option<(u32, u32)>,
     sel_refresh: Option<u32>,
     armed: Option<DisplayMode>,
+    armed_generation: u64,
+    armed_remaining: u64,
 }
 
 impl Panel {
@@ -473,10 +494,13 @@ impl Panel {
             new_exe: String::new(),
             add_focus: cx.focus_handle(),
             displays: Vec::new(),
+            colors: Vec::new(),
             display_index: 0,
             sel_resolution: None,
             sel_refresh: None,
             armed: None,
+            armed_generation: 0,
+            armed_remaining: REVERT_SECONDS,
         };
         panel.listen(cx);
         panel
@@ -549,17 +573,28 @@ impl Panel {
                     }
                 }
             }
-            Ev::Displays(list) => {
+            Ev::Displays(list, colors) => {
                 self.displays = list;
+                self.colors = colors;
                 if self.display_index >= self.displays.len() {
                     self.display_index = 0;
                 }
                 self.sync_display_selection();
             }
-            Ev::DisplayApplied(mode) => {
+            Ev::DisplayApplied { mode, generation } => {
                 self.armed = Some(mode.clone());
+                self.armed_generation = generation;
+                self.armed_remaining = REVERT_SECONDS;
                 self.status = format!("{} に切り替えました", mode.label());
                 let _ = self.cmd_tx.send_blocking(Cmd::LoadDisplays);
+            }
+            Ev::DisplayTick {
+                generation,
+                remaining,
+            } => {
+                if generation == self.armed_generation {
+                    self.armed_remaining = remaining;
+                }
             }
             Ev::DisplaySettled { kept } => {
                 self.armed = None;
@@ -1644,43 +1679,65 @@ impl Panel {
                 .child(body)
         };
 
-        let banner = if self.armed.is_some() {
+        let confirm = if self.armed.is_some() {
+            let remaining = self.armed_remaining;
             div()
+                .absolute()
+                .top(px(0.))
+                .left(px(0.))
+                .size_full()
                 .flex()
                 .items_center()
-                .gap_3()
-                .px_3()
-                .py_2()
-                .bg(rgb(0xfff4d6))
-                .border_b_1()
-                .border_color(rgb(0xe0c98a))
+                .justify_center()
+                .bg(rgba(0x00000055))
                 .child(
                     div()
-                        .flex_1()
-                        .text_size(px(FONT))
-                        .child(format!(
-                            "{REVERT_SECONDS} 秒以内に確定しない場合、元の解像度に戻します"
-                        )),
-                )
-                .child(
-                    self.button("このまま使う", "keep-display", true, true)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let _ = this.cmd_tx.send_blocking(Cmd::KeepDisplay);
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    self.button("元に戻す", "revert-display", false, true)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let _ = this.cmd_tx.send_blocking(Cmd::RevertDisplayNow);
-                            cx.notify();
-                        })),
+                        .w(px(440.))
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .p_4()
+                        .rounded(px(4.))
+                        .border_1()
+                        .border_color(rgb(BORDER))
+                        .bg(rgb(BG_PANE))
+                        .shadow_lg()
+                        .child(div().text_size(px(13.)).child("表示設定を変更しました"))
+                        .child(
+                            div()
+                                .text_size(px(FONT))
+                                .text_color(rgb(TEXT_DIM))
+                                .child(format!(
+                                    "{remaining} 秒以内に「このまま使う」を押さない場合、元の設定に戻します。"
+                                )),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .justify_end()
+                                .gap_2()
+                                .child(
+                                    self.button("元に戻す", "revert-display", false, true)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let _ = this.cmd_tx.send_blocking(Cmd::RevertDisplayNow);
+                                            cx.notify();
+                                        })),
+                                )
+                                .child(
+                                    self.button("このまま使う", "keep-display", true, true)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let _ = this.cmd_tx.send_blocking(Cmd::KeepDisplay);
+                                            cx.notify();
+                                        })),
+                                ),
+                        ),
                 )
         } else {
             div()
         };
 
         div()
+            .relative()
             .flex()
             .flex_col()
             .flex_1()
@@ -1712,9 +1769,15 @@ impl Panel {
                             )),
                     )
                     .child(div().flex_1())
+                    .child(
+                        div()
+                            .text_size(px(FONT_SM))
+                            .text_color(rgb(TEXT_FAINT))
+                            .child(color_summary(self.colors.get(self.display_index))),
+                    )
                     .child(tabs),
             )
-            .child(banner)
+            .child(confirm)
             .child(
                 div()
                     .flex()
@@ -1828,6 +1891,23 @@ impl Panel {
 
 // ------------------------------------------------------------------ data ---
 
+fn color_summary(state: Option<&Option<nvcore::display::ColorState>>) -> String {
+    let Some(Some(state)) = state else {
+        return "色: 情報なし".into();
+    };
+    let text = format!(
+        "色: {} / {} / {}",
+        nvcore::display::ColorState::format_label(state.color_format),
+        nvcore::display::ColorState::range_label(state.dynamic_range),
+        nvcore::display::ColorState::depth_label(state.bpc),
+    );
+    if state.editable {
+        text
+    } else {
+        format!("{text}（このディスプレイは変更非対応）")
+    }
+}
+
 fn value_label(value: u32) -> String {
     // Bitmask and sentinel values are far more readable in hex.
     if value < 10_000 {
@@ -1880,6 +1960,14 @@ fn main() {
         cx.activate(true);
     });
 }
+
+
+
+
+
+
+
+
 
 
 

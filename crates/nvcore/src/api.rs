@@ -47,6 +47,13 @@ pub type FnDrsEnumApplications =
     unsafe extern "C" fn(*mut c_void, *mut c_void, u32, *mut u32, *mut NvDrsApplication) -> NvStatus;
 pub type FnDrsRestoreProfileDefaultSetting =
     unsafe extern "C" fn(*mut c_void, *mut c_void, u32) -> NvStatus;
+pub type FnEnumNvidiaDisplayHandle = unsafe extern "C" fn(u32, *mut *mut c_void) -> NvStatus;
+pub type FnGetAssociatedDisplayName = unsafe extern "C" fn(*mut c_void, *mut u8) -> NvStatus;
+pub type FnGetAssociatedDisplayOutputId = unsafe extern "C" fn(*mut c_void, *mut u32) -> NvStatus;
+pub type FnGetDisplayPortInfo =
+    unsafe extern "C" fn(*mut c_void, u32, *mut crate::display::NvDisplayPortInfo) -> NvStatus;
+pub type FnSetDisplayPort =
+    unsafe extern "C" fn(*mut c_void, u32, *const crate::display::NvDisplayPortConfig) -> NvStatus;
 pub type FnDrsEnumAvailableSettingIds = unsafe extern "C" fn(*mut u32, *mut u32) -> NvStatus;
 pub type FnDrsEnumAvailableSettingValues =
     unsafe extern "C" fn(u32, *mut u32, *mut NvDrsSettingValues) -> NvStatus;
@@ -148,6 +155,12 @@ pub struct NvApi {
     pub enum_physical_gpus: FnEnumPhysicalGPUs,
     pub gpu_get_full_name: FnGpuGetFullName,
 
+    pub enum_nvidia_display_handle: FnEnumNvidiaDisplayHandle,
+    pub get_associated_display_name: FnGetAssociatedDisplayName,
+    pub get_associated_display_output_id: FnGetAssociatedDisplayOutputId,
+    pub get_display_port_info: FnGetDisplayPortInfo,
+    pub set_display_port: FnSetDisplayPort,
+
     pub drs_create_session: FnDrsCreateSession,
     pub drs_destroy_session: FnDrsDestroySession,
     pub drs_load_settings: FnDrsLoadSettings,
@@ -201,6 +214,28 @@ impl NvApi {
                 )?,
                 enum_physical_gpus: resolve(&qi, 0xe5ac_921f, "NvAPI_EnumPhysicalGPUs")?,
                 gpu_get_full_name: resolve(&qi, 0xceee_8e9f, "NvAPI_GPU_GetFullName")?,
+
+                enum_nvidia_display_handle: resolve(
+                    &qi,
+                    0x9abd_d40d,
+                    "NvAPI_EnumNvidiaDisplayHandle",
+                )?,
+                get_associated_display_name: resolve(
+                    &qi,
+                    0x22a7_8b05,
+                    "NvAPI_GetAssociatedNvidiaDisplayName",
+                )?,
+                get_associated_display_output_id: resolve(
+                    &qi,
+                    0xd995_937e,
+                    "NvAPI_GetAssociatedDisplayOutputId",
+                )?,
+                get_display_port_info: resolve(
+                    &qi,
+                    0xc64f_f367,
+                    "NvAPI_GetDisplayPortInfo",
+                )?,
+                set_display_port: resolve(&qi, 0xfa13_e65a, "NvAPI_SetDisplayPort")?,
 
                 drs_create_session: resolve(&qi, 0x0694_d52e, "NvAPI_DRS_CreateSession")?,
                 drs_destroy_session: resolve(&qi, 0xdad9_cff8, "NvAPI_DRS_DestroySession")?,
@@ -344,6 +379,8 @@ pub fn boxed_zeroed<T: Copy>() -> Box<T> {
         Box::from_raw(ptr)
     }
 }
+
+
 
 
 

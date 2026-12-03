@@ -1,137 +1,44 @@
 # NV Panel
 
-NVIDIAコントロールパネルの代替をgpuiで作るデスクトップアプリです。3D設定（ドライバのDRSデータベース）と、解像度・リフレッシュレートの切り替えを扱います。ビルドにCコンパイラもbindgenも使いません。
+A fast, unofficial front end for NVIDIA's 3D settings and Windows display modes. Written in Rust with [gpui](https://gpui.rs); no C toolchain or bindgen in the build.
 
-> 本プロジェクトはNVIDIAとは無関係の非公式ツールです。NVIDIA、GeForce は NVIDIA Corporation の商標または登録商標です。
+> Not affiliated with NVIDIA. NVIDIA and GeForce are trademarks of NVIDIA Corporation.
 
-対象はNVIDIAの設定にある程度慣れたプロフェッショナルで、初心者向けの説明は省き、1画面あたりの情報量と操作の速さを優先しています。NVIDIAコントロールパネルと同じく、左にカテゴリ、右に表、下にステータスバーという構成です。
+![Global 3D settings](docs/global.png)
 
-![グローバル設定](docs/global.png)
+## Features
 
-## 動かす
+- **3D settings** — read and write the driver's DRS database, globally or per program
+- **Per-program profiles** — add an executable, edit only what it overrides
+- **Display modes** — resolution and refresh rate, with a 15 second safety revert
+- Dense table UI: setting name, driver key, id, inherited/overridden state, default, value
+- Every driver call runs on a worker thread, so the UI never blocks
+- Startup ~250 ms; profile scan ~150 ms
+
+## Run
 
 ```powershell
-cd nvpanel
-cargo run -p nvpanel                       # アプリ本体
-cargo run -p nvcore --bin probe            # 3D設定の読み取りスモークテスト
-cargo run -p nvcore --bin write_test       # 書き込み→再読込→削除の検証
-cargo run -p nvcore --bin display_probe -- --roundtrip   # 解像度の切り替えと復帰
+cargo run -p nvpanel                      # the app
+cargo run -p nvcore --bin probe           # read-only smoke test
+cargo run -p nvcore --bin write_test      # write, reopen, verify, delete (own profile only)
+cargo run -p nvcore --bin display_probe -- --roundtrip
 ```
 
-必要なもの: Windows、NVIDIAドライバ、Rust 1.100.1（`rust-toolchain.toml` で固定）。管理者権限は不要です。
+Requires Windows, an NVIDIA driver, and Rust 1.100.1 (see `rust-toolchain.toml`; gpui-pre needs 1.100+). No administrator rights needed.
 
-`write_test` は自分でプロファイルを1つ作って消すだけで、既存の設定には触れません。
+## How it works
 
-## 画面
+- `nvcore` loads `nvapi64.dll` at runtime and resolves entry points through `nvapi_QueryInterface`. The function ids come from NVIDIA's MIT-licensed headers; structs are hand-written and pinned by `const` size assertions.
+- `NvApiDriverSettings.h` (MIT) is vendored in `crates/nvcore/header/` and turned into a Rust table by `build.rs`, so setting names and keys cannot drift.
+- Display modes use `EnumDisplaySettingsExW` / `ChangeDisplaySettingsExW` after a `CDS_TEST` validation; a refused mode changes nothing.
 
-### 3D設定
+## Limitations
 
-1行が1項目で、設定名 / キー / ID / 状態 / 既定値 / 現在値を同じ行に並べます。行高24pxなので、1080pで30項目以上が同時に見えます。
+- Only the settings the driver actually exposes are listed (52 on an RTX 5060). Undocumented driver settings and overclocking are out of scope.
+- Values are numeric. NVIDIA does not publish value labels, and inventing them risks misconfiguration.
+- DisplayPort colour format / bit depth (what the control panel calls output colour format) is not implemented yet.
+- Custom resolutions, Surround, HDR, G-Sync are not implemented.
 
-- **キー**: ANISO_MODE_LEVEL のようなドライバ内部名。NVIDIAのドキュメントや他ツールと突き合わせるときに使います
-- 行末の **↺** で、その項目を既定値に戻せます（プロファイルの上書きを削除）
+## Licence
 
-- **状態**: グローバルでは空欄、プログラム別では `継承` か `上書き`。上書きは緑の◆で行頭にも出ます
-- **既定**: 現在値と違うときだけ表示（同じなら `—`）。「何を変えたか」が一目で分かります
-- 値はドライバが返す選択肢をそのまま並べます。10,000以上の値（ビットマスクや上限値）は16進で表示します
-- 選択肢が9個以上の項目は `− 値 +` のステッパーと `n/m` の位置表示に切り替わります
-- 未適用の変更は行が黄色くなり、行頭に●が付きます。下のステータスバーに件数が出ます
-
-### プログラム設定
-
-![プログラム設定](docs/program.png)
-
-左にプロファイル一覧（検索付き）、右に選択中プロファイルの設定を出します。新規プロファイルでも継承元の52項目がすべて並ぶので、変えたい項目だけ触れば済みます。「上書き 2 件」のように件数も出ます。
-
-「＋ 追加」から実行ファイル名を入れると、そのプロファイルを作って選択します。
-
-### ディスプレイ
-
-![ディスプレイ](docs/display.png)
-
-解像度とリフレッシュレートを2つのリストで選び、適用します。使用中のモードには「使用中」を表示します。適用後12秒以内に「このまま使う」を押さないと、元のモードに自動で戻ります（画面が見えなくなったときの保険）。
-
-## 実機で確認できたこと（RTX 5060 / ドライバ617.14）
-
-- GPU名・ドライバ版・NVAPI版の取得
-- プロファイル全件（7,990件）の列挙とアプリ数表示
-- グローバル設定52項目の読み出し、値の選択、適用、永続化
-- プロファイルの新規作成（実行ファイル指定）、設定の書き込み、削除
-- 書き込み後の再オープンで値が残っていることの確認
-- ディスプレイ2台とモードの列挙（DISPLAY1: 133モード、DISPLAY2: 114モード）
-- アプリからの解像度切り替え（適用 → 12秒の自動復帰 → 「このまま使う」での確定まで）
-
-書き込みの検証は2段構えです。`write_test` が使い捨てプロファイルを作って書く→別セッションで読む→消す、を自動でやります。加えてUIの「適用」を実際にクリックし、値がドライバに書かれることをCLIから確認しました。検証で作ったプロファイルと変更は、すべて元に戻してあります。
-
-| 処理 | 時間 |
-|---|---|
-| DRSセッション open（ドライバDBのパース） | 137〜160 ms |
-| プロファイル7,990件の走査 | 150〜160 ms |
-| 52項目の読み出し（継承解決込み） | 数十 ms |
-
-NVAPIとWin32の処理はすべてワーカースレッド上にあり、UIは一度もブロックしません。
-
-## 設定項目の出どころ
-
-設定名とキーは、同梱している `crates/nvcore/header/NvApiDriverSettings.h`（NVIDIAがMITで公開）からビルド時に生成しています（`crates/nvcore/build.rs`）。手動の再生成は不要で、ヘッダを新しいSDKのものに差し替えれば次のビルドで反映されます。Cは何もコンパイルしません。
-
-この表は**PCによって変わりません**。NVIDIAのSDKに含まれる固定のデータです。PCごとに違うのは「ドライバが実際に受け付ける設定」と「現在値」で、そちらは実行時にドライバへ問い合わせています。
-
-分かったこと:
-
-- ドライバが認識する設定IDは130件だが、**このGPUで実際に読み書きできるのは52件**。残り78件は `GetSetting` が `NVAPI_SETTING_NOT_FOUND` を返すOpenGL専用の項目でした
-- **値のラベルはNVIDIAが公開していません**（ヘッダにもありません）。NVIDIA Profile Inspector は独自に整備した表を持っていますが、それは流用せず、本プロジェクトでは数値表示のままにしています
-- そのため、NPIにある数百の「未公開設定」やオーバークロック系は扱いません。挙動が保証されず、PCに影響が出る可能性がある領域は対象外という方針です
-## ディスプレイ設定の挙動
-
-- 適用前に必ず `CDS_TEST` で検証し、ドライバが拒否したら何も変えずに理由を画面に出します
-- 適用後は 12 秒の猶予があり、その間に「このまま使う」を押さないと元のモードへ自動で戻ります
-- カスタム解像度（任意のタイミングを作る機能）は対象外です
-
-解像度の切り替えは実機で確認済みです。1920×1080@240Hz と 1600×900@60Hz の相互切り替え、12秒経過後の自動復帰、「このまま使う」での確定、いずれも動作しました。
-
-なお検証中に、DSH のワークスペース配下（`default-workspace`）に置いた実行ファイルだけが `DISP_CHANGE_FAILED` を返す現象に遭遇しました。同じバイナリを `C:\Temp` などへコピーすると成功するため、アプリ側ではなく実行環境の制約です。本リポジトリのバイナリを通常どおりビルドして実行する分には影響しません。
-
-## 仕組み
-
-`nvcore` は `nvapi64.dll` を実行時に読み、`nvapi_QueryInterface` に関数IDを渡して各APIを解決します。IDはNVIDIAがMITライセンスで公開している `nvapi_interface.h` から取っています（出典は `NOTICE.md`）。
-
-構造体はCヘッダの定義をそのままRustに写しました。寸法は `const` アサーションで、ヘッダが定めるレイアウト（`NvAPI_UnicodeString` = 2048要素のUTF-16、`#pragma pack(4)`）からRust側で計算し直して突き合わせています。`NVDRS_SETTING` は12,320バイトあります。
-
-DRSの呼び出しで踏んだ落とし穴は2つ。`EnumSettings` は配列の**全要素**の `version` フィールドを検証するので、未初期化バッファを渡すと `-9`（バージョン不一致）で落ちます。もう1つは、同じ設定IDの行が重複して返り、名前が空の内部行も混ざること。DWORD行を優先してIDで重複排除しています。
-
-プロセス別の設定一覧は、ベースプロファイルの設定をカタログとして列挙し、各IDを `GetSetting` で対象プロファイルについて引き直して作ります。返ってくる `settingLocation` が0ならそのプロファイル自身の上書き、それ以外は継承値です。
-
-ディスプレイ側は `EnumDisplayDevicesW` / `EnumDisplaySettingsExW` / `ChangeDisplaySettingsExW` を直接宣言して呼んでいます。`windows` クレートは型（`DEVMODEW` など）のためにだけ使っていて、Cの生成物はありません。
-
-UIは `gpui-pre` 0.3.15（Zedのスナップショット）です。このバージョンは `std::mem::DropGuard` と `str::trim_prefix` を使っており、**Rust 1.100未満ではコンパイルできません**。そのためツールチェーンを明示的に固定しました。
-
-## NVAPIのバインディングを自作している理由
-
-既存のクレートを2つ調べましたが、どちらも今回の要件に合いませんでした。
-
-- `nvapi-sys` 0.1.3（2022年）: `nvapi_QueryInterface` で動的ロードする作りは同じで、関数の宣言も揃っています。ただし **DRSの構造体（`NVDRS_SETTING` など）が定義されておらず**、そのままでは3D設定を扱えません
-- `nvapi_sys_new` 1.530.1: 構造体は揃っていますが、ビルド時に **bindgen（libclang）** を要求し、`nvapi64.lib` に静的リンクします。Cツールチェーンを避ける方針とも、ドライバ未搭載の環境でも起動できるようにする方針とも合いません
-
-使う関数と構造体だけを手書きするのが結果的に一番小さく、外部依存も増えませんでした。ヘッダは参照用にリポジトリへ同梱せず、出典とMITの著作権表示だけを `NOTICE.md` に残しています。
-
-## ライセンス
-
-MIT または Apache License 2.0 のデュアルライセンスです（`LICENSE-MIT` / `LICENSE-APACHE`）。
-
-関数IDと構造体レイアウトはNVIDIAのMITライセンスのヘッダに由来するため、その著作権表示を `NOTICE.md` に残しています。`nvapi64.dll` はドライバ同梱のものを実行時に読み込むだけで、再配布はしていません。
-
-本プロジェクトはNVIDIAとは無関係の非公式ツールであり、NVIDIAによる承認・提携・サポートを受けていません。NVIDIA、GeForce、NVIDIAコントロールパネルは NVIDIA Corporation の商標または登録商標です。
-
-## まだやっていないこと
-
-- マルチモニタの配置（拡張／複製／プライマリ指定）と回転
-- HDR、色設定、G-Sync、Surround
-- 設定値のラベル。「オフ」「2x」のような表示名はドライバから返らないため、`NvApiDriverSettings.h` の静的テーブルから生成する必要があります。いまは数値と16進表示です
-- プロファイル検索は部分一致のみ、`.nip` のインポート／エクスポート（APIは `nvcore` に用意済み）
-- 変更前スナップショットの自動取得と一括復元
-
-
-
-
-
+MIT or Apache-2.0, at your option. NVAPI headers are MIT; see `NOTICE.md`.
