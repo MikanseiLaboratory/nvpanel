@@ -31,6 +31,22 @@ mod windows_impl {
 
     pub fn make_dpi_aware() {}
 
+    /// Diagnostic: ask the OS to reload the mode stored in the registry.
+    /// A null devmode exercises the API without any mode of our own, so a
+    /// failure here means the process cannot change display modes at all.
+    pub fn probe_reload() -> i32 {
+        unsafe {
+            ChangeDisplaySettingsExW(
+                None,
+                None,
+                None,
+                windows::Win32::Graphics::Gdi::CDS_UPDATEREGISTRY,
+                None,
+            )
+            .0
+        }
+    }
+
     pub fn displays() -> Result<Vec<DisplayInfo>, String> {
         Err("display settings are only implemented on Windows".into())
     }
@@ -132,6 +148,22 @@ mod windows_impl {
         dev_mode.dmDisplayFrequency = mode.refresh;
         dev_mode.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY;
         Ok(dev_mode)
+    }
+
+    /// Diagnostic: ask the OS to reload the mode stored in the registry.
+    /// A null devmode exercises the API without any mode of our own, so a
+    /// failure here means the process cannot change display modes at all.
+    pub fn probe_reload() -> i32 {
+        unsafe {
+            ChangeDisplaySettingsExW(
+                None,
+                None,
+                None,
+                windows::Win32::Graphics::Gdi::CDS_UPDATEREGISTRY,
+                None,
+            )
+            .0
+        }
     }
 
     pub fn displays() -> Result<Vec<DisplayInfo>, String> {
@@ -240,3 +272,4 @@ mod windows_impl {
         Ok(())
     }
 }
+

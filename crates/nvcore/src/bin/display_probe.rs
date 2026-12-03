@@ -36,6 +36,10 @@ fn main() {
         }
     }
 
+    if std::env::args().any(|arg| arg == "--api") {
+        println!("probe_reload() = {}", nvcore::display::probe_reload());
+    }
+
     if !std::env::args().any(|arg| arg == "--roundtrip") {
         return;
     }
@@ -93,3 +97,4 @@ fn main() {
     assert_eq!(restored.as_ref(), Some(&current), "mode was not restored");
     println!("OK: display switch and restore both work.");
 }
+
