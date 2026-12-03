@@ -1,0 +1,5 @@
+[toolchain]
+# gpui-pre 0.3.15 uses `std::mem::DropGuard` and `str::trim_prefix`, both of
+# which only became stable in Rust 1.100. Pin the toolchain so the build is
+# reproducible instead of depending on whatever `stable` happens to be.
+channel = "1.100.1"
