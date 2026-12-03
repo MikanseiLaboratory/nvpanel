@@ -1,0 +1,49 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The toolchain is pinned in rust-toolchain.toml; gpui-pre 0.3.x needs
+      # 1.100 or newer, so the build fails on an older stable.
+      - uses: dtolnay/rust-toolchain@1.100.1
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Build
+        run: cargo build --release -p nvpanel --locked
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $name = "nvpanel-$tag-windows-x64"
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target\release\nvpanel.exe dist\
+          Copy-Item README.md, NOTICE.md, LICENSE-MIT, LICENSE-APACHE dist\
+          Compress-Archive -Path dist\* -DestinationPath "$name.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nvpanel-windows-x64
+          path: nvpanel-*.zip
+
+      - name: Create release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: nvpanel-*.zip
+          generate_release_notes: true
+
